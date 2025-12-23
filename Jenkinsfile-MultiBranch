@@ -1,0 +1,88 @@
+pipeline {
+    agent {
+        docker {
+            image 'my-maven-git:latest'
+            args '-v $HOME/.m2:/root/.m2'
+        }
+    }
+    
+    environment {
+        GIT_TERMINAL_PROMPT = '0'
+        GIT_ASKPASS = 'echo'
+    }
+    
+    stages {
+        stage('Branch Info') {
+            steps {
+                script {
+                    echo "=========================================="
+                    echo "Building Branch: ${env.BRANCH_NAME}"
+                    echo "Build Number: ${env.BUILD_NUMBER}"
+                    echo "=========================================="
+                }
+            }
+        }
+        
+        stage('Checkout') {
+            steps {
+                echo 'Cleaning workspace...'
+                sh 'rm -rf gs-maven'
+                
+                echo 'Cloning repository...'
+                withCredentials([usernamePassword(credentialsId: 'github-creds', 
+                                                 usernameVariable: 'GIT_USERNAME', 
+                                                 passwordVariable: 'GIT_PASSWORD')]) {
+                    sh '''
+                        git clone https://${GIT_USERNAME}:${GIT_PASSWORD}@github.com/spring-guides/gs-maven.git
+                    '''
+                }
+            }
+        }
+        
+        stage('Build') {
+            steps {
+                echo "Building project on ${env.BRANCH_NAME} branch..."
+                dir('gs-maven/complete') {
+                    sh 'mvn clean test package'
+                }
+            }
+        }
+        
+        stage('Run') {
+            steps {
+                echo "Running application from ${env.BRANCH_NAME} branch..."
+                dir('gs-maven/complete') {
+                    sh 'java -jar target/gs-maven-0.1.0.jar'
+                }
+            }
+        }
+        
+        stage('Branch-Specific Actions') {
+            steps {
+                script {
+                    if (env.BRANCH_NAME == 'main') {
+                        echo 'This is the MAIN branch - Production deployment could happen here'
+                    } else if (env.BRANCH_NAME == 'development') {
+                        echo 'This is the DEVELOPMENT branch - Deploy to staging environment'
+                    } else if (env.BRANCH_NAME.startsWith('feature/')) {
+                        echo 'This is a FEATURE branch - Running feature-specific tests'
+                    } else {
+                        echo "This is branch: ${env.BRANCH_NAME}"
+                    }
+                }
+            }
+        }
+    }
+    
+    post {
+        success {
+            echo "✅ Pipeline completed successfully for branch: ${env.BRANCH_NAME}!"
+        }
+        failure {
+            echo "❌ Pipeline failed for branch: ${env.BRANCH_NAME}. Please check the logs."
+        }
+        always {
+            echo "Pipeline execution finished for ${env.BRANCH_NAME}"
+        }
+    }
+}
